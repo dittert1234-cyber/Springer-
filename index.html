@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Springer-Zeit | Schichtauswertung</title>
+<style>
+:root{--bg:#0b1220;--panel:#131e30;--panel2:#1b2a40;--text:#eef4fb;--muted:#9fb0c6;--accent:#38bdf8;--green:#34d399;--red:#fb7185;--line:#2b3b52}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(140deg,#08101d,#111c2d 60%,#0b1422);color:var(--text);font:16px system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:980px;margin:auto;padding:22px 15px 40px}.header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(25px,5vw,36px);margin:0} .sub{color:var(--muted);margin:6px 0 20px}
+.card{background:rgba(19,30,48,.96);border:1px solid var(--line);border-radius:16px;padding:17px;margin:14px 0;box-shadow:0 12px 30px #0002}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.field{flex:1;min-width:140px}label{display:block;color:var(--muted);font-size:13px;margin:0 0 6px}
+input,select{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:#0b1525;color:var(--text);font:inherit}
+button{border:0;border-radius:10px;padding:12px 16px;font:600 15px system-ui;cursor:pointer;background:var(--accent);color:#062033}
+button.secondary{background:var(--panel2);color:var(--text);border:1px solid var(--line)}button.stop{background:var(--red);color:#3a0711}button:disabled{opacity:.45;cursor:not-allowed}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.stat{background:#0b1525;border:1px solid var(--line);border-radius:12px;padding:13px}.stat small{color:var(--muted);display:block}.stat strong{font-size:clamp(20px,4vw,27px);display:block;margin-top:5px}
+.active{color:var(--green);font-weight:700}.timer{font-size:clamp(28px,6vw,42px);font-variant-numeric:tabular-nums;font-weight:800;letter-spacing:1px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:10px 7px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}.tablewrap{overflow-x:auto}
+.entry{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.entry h3{margin:0 0 5px}.entry p{margin:0;color:var(--muted);font-size:13px}
+footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
+@media(max-width:600px){.stats{grid-template-columns:1fr}.card{padding:14px}.row button{width:100%}table{min-width:570px}}
+</style>
+</head>
+<body><main>
+<div class="header"><div><h1>⏱ Springer-Zeit</h1><div class="sub">Maschinenstillstände stoppen und am Schichtende auswerten.</div></div><button class="secondary" onclick="exportCSV()">CSV exportieren</button></div>
+
+<section class="card" id="dashboard">
+<h2>Schicht-Dashboard</h2>
+<p class="sub">Live-Überblick über Maschinenstillstände, Pausenübergaben und Arbeitsplatzwechsel.</p>
+<div class="stats">
+<div class="stat"><small>Schichtstatus</small><strong id="dashShift">Nicht gestartet</strong></div>
+<div class="stat"><small>Aktive Maschinen-Stoppuhren</small><strong id="dashMachines">0</strong></div>
+<div class="stat"><small>Aktuelle Pausenübergabe</small><strong id="dashBreak">Keine</strong></div>
+</div>
+<div class="row" style="margin-top:12px">
+<div class="stat" style="flex:1"><small>Maschinenstillstände gesamt</small><strong id="dashMachineTotal">0 h 0 min</strong></div>
+<div class="stat" style="flex:1"><small>Arbeitsplatzwechsel</small><strong id="dashTravelTotal">0</strong></div>
+<div class="stat" style="flex:1"><small>Pausenübergaben</small><strong id="dashBreakTotal">0</strong></div>
+</div>
+<div id="dashLive" class="sub" style="margin-top:12px">Schicht starten, um die Live-Übersicht zu nutzen.</div>
+</section>
+
+<section class="card">
+<h2>Schicht starten</h2>
+<div class="row">
+<div class="field"><label>Datum</label><input id="date" type="date"></div>
+<div class="field"><label>Schicht</label><select id="shift"><option>Frühschicht</option><option>Spätschicht</option><option>Nachtschicht</option></select></div>
+<div class="field"><label>Springer / Kürzel (optional)</label><input id="worker" placeholder="z. B. SD"></div>
+<button onclick="startShift()">Schicht starten</button>
+</div>
+<p id="shiftState" class="sub">Noch keine Schicht gestartet.</p>
+</section>
+
+<section class="card">
+<h2>Maschinenstillstand erfassen</h2>
+<div class="row">
+<div class="field"><label>Maschine</label><select id="machine">
+<option>IMI 03 oben</option><option>IMI 03 Walze</option>
+<option>IMI 05 oben</option><option>IMI 05 Walze</option>
+<option>IMI 06 oben</option><option>IMI 06 Walze</option>
+<option>IMI 04</option>
+</select></div>
+<div class="field"><label>Grund (optional)</label><input id="reason" placeholder="z. B. Materialwechsel"></div>
+<button id="startBtn" onclick="startStop()">▶ Stillstand starten</button>
+</div>
+<div id="activeBox" style="display:none;margin-top:18px">
+<h3>Laufende Stoppuhren</h3><div id="activeTimers"></div>
+</div>
+</section>
+
+<section class="card">
+<h2>Pausenübergabe erfassen</h2>
+<p class="sub">Dokumentiere, wann du einen Kollegen in die Pause schickst und wann er zurückkommt.</p>
+<div class="row">
+<div class="field"><label>Mitarbeiter / Kürzel</label><input id="breakWorker" placeholder="z. B. AB"></div>
+<div class="field"><label>Arbeitsplatz / Maschine</label><select id="breakMachine"><option>IMI 03 oben</option><option>IMI 03 Walze</option><option>IMI 05 oben</option><option>IMI 05 Walze</option><option>IMI 06 oben</option><option>IMI 06 Walze</option><option>IMI 04</option></select></div>
+<button onclick="sendToBreak()">☕ In Pause schicken</button>
+</div>
+<div id="breakActive" style="display:none;margin-top:16px">
+<div class="entry"><div><div class="active">● PAUSE LÄUFT</div><div id="breakLabel"></div><p>Pause gestartet um <span id="breakStartTime"></span></p></div><div class="timer" id="breakTimer">00:00:00</div><button class="stop" onclick="breakReturned()">■ Zurückmelden</button></div>
+</div>
+<div class="stats" style="margin-top:16px">
+<div class="stat"><small>Erfasste Pausen</small><strong id="breakCount">0</strong></div>
+<div class="stat"><small>Gesamte Pausenzeit</small><strong id="breakSum">0 h 0 min</strong></div>
+<div class="stat"><small>Ø Pausendauer</small><strong id="breakAvg">0 min</strong></div>
+</div>
+<div class="tablewrap" style="margin-top:12px"><table><thead><tr><th>Mitarbeiter</th><th>Maschine</th><th>Pause ab</th><th>Zurück</th><th>Dauer</th></tr></thead><tbody id="breakRecords"><tr><td colspan="5">Noch keine Pausen erfasst.</td></tr></tbody></table></div>
+</section>
+
+<section class="card">
+<h2>Arbeitsplatzwechsel messen</h2>
+<p class="sub">Wechsel per Knopfdruck starten und am Ziel-Arbeitsplatz stoppen.</p>
+<div class="row">
+<div class="field"><label>Von Arbeitsplatz</label><select id="fromPlace"><option>IMI 03 oben</option><option>IMI 03 Walze</option><option>IMI 05 oben</option><option>IMI 05 Walze</option><option>IMI 06 oben</option><option>IMI 06 Walze</option><option>IMI 04</option></select></div>
+<div class="field"><label>Zu Arbeitsplatz</label><select id="toPlace"><option>IMI 03 oben</option><option>IMI 03 Walze</option><option>IMI 05 oben</option><option>IMI 05 Walze</option><option>IMI 06 oben</option><option>IMI 06 Walze</option><option>IMI 04</option></select></div>
+<button id="travelStart" onclick="startTravel()">▶ Wechsel starten</button>
+</div>
+<div id="travelActive" style="display:none;margin-top:16px">
+<div class="entry"><div><div class="active">● WECHSEL LÄUFT</div><div id="travelLabel"></div></div><div class="timer" id="travelTimer">00:00:00</div><button class="stop" onclick="stopTravel()">■ Am Ziel stoppen</button></div>
+</div>
+<div class="stats" style="margin-top:16px">
+<div class="stat"><small>Arbeitsplatzwechsel</small><strong id="travelCount">0</strong></div>
+<div class="stat"><small>Gesamt-Wechselzeit</small><strong id="travelSum">0 h 0 min</strong></div>
+<div class="stat"><small>Ø Wechselzeit</small><strong id="travelAvg">0 min</strong></div>
+</div>
+<div class="tablewrap" style="margin-top:12px"><table><thead><tr><th>Von</th><th>Nach</th><th>Start</th><th>Ende</th><th>Dauer</th></tr></thead><tbody id="travelRecords"><tr><td colspan="5">Noch keine Wechsel.</td></tr></tbody></table></div>
+</section>
+
+<section class="card">
+<h2>Aktuelle Schicht</h2>
+<div class="stats">
+<div class="stat"><small>Maschinen-Pausenzeit gesamt</small><strong id="sumMachine">00:00</strong></div>
+<div class="stat"><small>Reale Stillstandszeit (ohne Überschneidungen)</small><strong id="sumReal">00:00</strong></div>
+<div class="stat"><small>Anzahl Stillstände</small><strong id="count">0</strong></div>
+</div>
+<p class="sub">Maschinenzeit addiert jeden Stillstand einzeln. Reale Stillstandszeit zählt überlappende Ausfälle nur einmal.</p>
+<div class="tablewrap"><table><thead><tr><th>Maschine</th><th>Grund</th><th>Start</th><th>Ende</th><th>Dauer</th></tr></thead><tbody id="records"><tr><td colspan="5">Noch keine Einträge.</td></tr></tbody></table></div>
+<div class="row" style="margin-top:14px"><button class="secondary" onclick="finishShift()">Schicht abschließen & Auswertung</button><button class="secondary" onclick="clearShift()">Schicht zurücksetzen</button></div>
+</section>
+
+<section class="card" id="report" style="display:none">
+<h2>Schichtauswertung</h2><div id="reportText"></div><button onclick="window.print()">Auswertung drucken / als PDF speichern</button>
+</section>
+<footer>Daten werden lokal auf diesem Gerät gespeichert. Für GitHub Pages: diese Datei als <b>index.html</b> hochladen.</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let shiftStarted=null, activeTimers=[], entries=[], travelActive=null, travels=[], breakActive=null, breaks=[];
+const pad=n=>String(n).padStart(2,'0');
+function time(d){return d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit',second:'2-digit'});}
+function duration(ms){ms=Math.max(0,Math.floor(ms/1000));return `${pad(Math.floor(ms/3600))}:${pad(Math.floor(ms%3600/60))}:${pad(ms%60)}`;}
+function short(ms){let m=Math.floor(ms/60000);return `${Math.floor(m/60)} h ${m%60} min`;}
+function save(){localStorage.setItem('springerApp',JSON.stringify({shiftStarted,activeTimers,entries,travelActive,travels,breakActive,breaks,date:$('date').value,shift:$('shift').value,worker:$('worker').value}));}
+function load(){try{let x=JSON.parse(localStorage.getItem('springerApp'));if(x){shiftStarted=x.shiftStarted;activeTimers=x.activeTimers|| (x.active?[x.active]:[]);entries=x.entries||[];travelActive=x.travelActive||null;travels=x.travels||[];breakActive=x.breakActive||null;breaks=x.breaks||[];$('date').value=x.date||$('date').value;$('shift').value=x.shift||'Frühschicht';$('worker').value=x.worker||'';}}catch(e){} render();}
+$('date').value=new Date().toISOString().slice(0,10);
+function startShift(){if(shiftStarted&&!confirm('Neue Schicht starten? Die aktuelle Liste wird ersetzt.'))return;shiftStarted=Date.now();activeTimers=[];entries=[];travelActive=null;travels=[];breakActive=null;breaks=[];$('shiftState').textContent='Schicht läuft seit '+time(new Date(shiftStarted));save();render();}
+function startStop(){if(!shiftStarted){alert('Bitte zuerst die Schicht starten.');return;}let m=$('machine').value.trim();if(activeTimers.some(a=>a.machine===m)){alert('Für diesen Maschinenbereich läuft bereits eine Stoppuhr.');return;}activeTimers.push({machine:m,reason:$('reason').value.trim(),start:Date.now()});$('reason').value='';save();render();}
+function endStop(machine){let i=activeTimers.findIndex(a=>a.machine===machine);if(i<0)return;entries.push({...activeTimers[i],end:Date.now()});activeTimers.splice(i,1);save();render();}
+function getEntries(){return [...entries,...activeTimers].map(e=>({...e,end:e.end||Date.now()}));}
+function totals(){let es=getEntries(),sum=es.reduce((a,e)=>a+e.end-e.start,0);let intervals=es.map(e=>[e.start,e.end]).sort((a,b)=>a[0]-b[0]),real=0,s=null,t=null;for(let [a,b] of intervals){if(s===null){s=a;t=b;}else if(a<=t)t=Math.max(t,b);else{real+=t-s;s=a;t=b;}}if(s!==null)real+=t-s;return {sum,real};}
+function render(){ $('activeBox').style.display=activeTimers.length?'block':'none';$('startBtn').disabled=!shiftStarted;$('activeTimers').innerHTML=activeTimers.map(a=>`<div class="entry" style="margin:12px 0;padding:12px;background:#0b1525;border-radius:10px"><div><div class="active">● ${esc(a.machine)} LÄUFT</div><div>${esc(a.reason||'ohne Grund')}</div></div><div class="timer">${duration(Date.now()-a.start)}</div><button class="stop" onclick="endStop('${esc(a.machine)}')">■ Stoppen</button></div>`).join('');$('shiftState').textContent=shiftStarted?'Schicht läuft seit '+time(new Date(shiftStarted)):'Noch keine Schicht gestartet.';let t=totals();$('sumMachine').textContent=short(t.sum);$('sumReal').textContent=short(t.real);$('count').textContent=entries.length+(active?1:0);let es=getEntries();$('records').innerHTML=es.length?es.map(e=>`<tr><td>${esc(e.machine)}</td><td>${esc(e.reason||'—')}</td><td>${time(new Date(e.start))}</td><td>${activeTimers.some(a=>a.start===e.start)?'läuft':time(new Date(e.end))}</td><td>${duration(e.end-e.start)}</td></tr>`).join(''):'<tr><td colspan="5">Noch keine Einträge.</td></tr>';save();}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function sendToBreak(){if(!shiftStarted){alert('Bitte zuerst die Schicht starten.');return;}if(breakActive){alert('Es läuft bereits eine Pausenübergabe. Bitte erst zurückmelden.');return;}let w=$('breakWorker').value.trim();if(!w){alert('Bitte Mitarbeiterkürzel oder Namen eintragen.');return;}breakActive={worker:w,machine:$('breakMachine').value,start:Date.now()};save();render();}
+function breakReturned(){if(!breakActive)return;breaks.push({...breakActive,end:Date.now()});breakActive=null;save();render();}
+function breakTotals(){let sum=breaks.reduce((a,b)=>a+b.end-b.start,0);return {sum,avg:breaks.length?sum/breaks.length:0};}
+function startTravel(){if(!shiftStarted){alert('Bitte zuerst die Schicht starten.');return;}if(travelActive){alert('Ein Arbeitsplatzwechsel läuft bereits.');return;}if($('fromPlace').value===$('toPlace').value){alert('Bitte unterschiedliche Arbeitsplätze wählen.');return;}travelActive={from:$('fromPlace').value,to:$('toPlace').value,start:Date.now()};save();render();}
+function stopTravel(){if(!travelActive)return;travels.push({...travelActive,end:Date.now()});$('fromPlace').value=travelActive.to;travelActive=null;save();render();}
+function travelTotals(){let sum=travels.reduce((a,t)=>a+t.end-t.start,0);return {sum,avg:travels.length?sum/travels.length:0};}
+function finishShift(){if(activeTimers.length||travelActive||breakActive){alert('Bitte alle laufenden Stoppuhren, Arbeitsplatzwechsel und Pausenübergaben zuerst beenden.');return;}let t=totals();$('report').style.display='block';$('reportText').innerHTML=`<p><b>Datum:</b> ${esc($('date').value)} · <b>Schicht:</b> ${esc($('shift').value)} · <b>Springer:</b> ${esc($('worker').value||'—')}</p><p><b>Erfasste Stillstände:</b> ${entries.length}</p><p><b>Summe Maschinen-Pausenzeiten:</b> ${short(t.sum)} (${duration(t.sum)})</p><p><b>Reale Stillstandszeit ohne Überschneidungen:</b> ${short(t.real)} (${duration(t.real)})</p><p><b>Arbeitsplatzwechsel:</b> ${travels.length} · <b>Gesamtzeit:</b> ${short(travelTotals().sum)} · <b>Durchschnitt:</b> ${travels.length?short(travelTotals().avg):'0 min'}</p><p><b>Pausenübergaben:</b> ${breaks.length} · <b>Gesamtzeit:</b> ${short(breakTotals().sum)} · <b>Durchschnitt:</b> ${breaks.length?short(breakTotals().avg):'0 min'}</p><p><b>Schichtbeginn:</b> ${shiftStarted?time(new Date(shiftStarted)):'—'} · <b>Auswertung erstellt:</b> ${time(new Date())}</p>`;save();$('report').scrollIntoView({behavior:'smooth'});}
+function clearShift(){if(!confirm('Alle Einträge dieser Schicht löschen?'))return;shiftStarted=null;activeTimers=[];entries=[];travelActive=null;travels=[];breakActive=null;breaks=[];save();render();$('report').style.display='none';}
+function exportCSV(){let rows=[['Datum','Schicht','Springer','Maschine','Grund','Start','Ende','Dauer Sekunden'],...getEntries().map(e=>[$('date').value,$('shift').value,$('worker').value,e.machine,e.reason,new Date(e.start).toLocaleString('de-DE'),new Date(e.end).toLocaleString('de-DE'),Math.round((e.end-e.start)/1000)]),...travels.map(t=>[$('date').value,$('shift').value,$('worker').value,'Arbeitsplatzwechsel',t.from+' → '+t.to,new Date(t.start).toLocaleString('de-DE'),new Date(t.end).toLocaleString('de-DE'),Math.round((t.end-t.start)/1000)]),...breaks.map(b=>[$('date').value,$('shift').value,$('worker').value,'Pausenübergabe',b.worker+' / '+b.machine,new Date(b.start).toLocaleString('de-DE'),new Date(b.end).toLocaleString('de-DE'),Math.round((b.end-b.start)/1000)])];let csv=rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')).join('\n');let blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Springer-Auswertung-'+$('date').value+'.csv';a.click();URL.revokeObjectURL(a.href);}
+setInterval(()=>{if(activeTimers.length||travelActive||breakActive)render();},1000);load();
+</script></body></html>
